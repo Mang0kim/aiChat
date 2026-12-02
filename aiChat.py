@@ -3,55 +3,71 @@ import numpy as np
 import matplotlib.pyplot as plt
 import io
 import base64
+import imageio
 from groq import Groq
 
 # 1. 페이지 기본 설정
 st.set_page_config(page_title="Groq AI 디자인 챗봇", page_icon="💬", layout="centered")
 
-# --- 🎨 [추가] 순수 파이썬 제너러티브 아트 생성 및 배경 지정 함수 ---
-@st.cache_data # 매번 재수행되지 않고 이미지를 캐싱하여 속도 최적화
-def generate_python_art_bg():
-    # 1) 수학적 공식을 이용한 제너러티브 아트 생성 (수학적 장미곡선 / 스피로그래프 패턴)
-    fig, ax = plt.subplots(figsize=(10, 10), facecolor='none') # 배경 투명하게 설정
-    ax.axis('off') # 축 숨기기
+# --- 🌀 [추가] 파이썬으로 움직이는 제너러티브 아트 GIF 생성 및 배경 주입 함수 ---
+@st.cache_data # 앱이 실행될 때 한 번만 무거운 애니메이션 연산을 수행하고 캐싱합니다.
+def generate_moving_python_art_bg():
+    frames = []
+    num_frames = 20  # 프레임 수 (늘릴수록 부드러워지지만 로딩 시간이 길어집니다)
     
-    t = np.linspace(0, 2 * np.pi * 10, 1000)
-    # 스피로그래프 매개변수 (이 값을 바꾸면 전혀 다른 아트가 만들어집니다)
-    R, r, d = 8.0, 1.0, 4.0
+    t = np.linspace(0, 2 * np.pi * 5, 500)
+    R, r = 8.0, 1.0
     
-    # 수학적 곡선 계산 (X, Y 좌표 생성)
-    x = (R - r) * np.cos(t) + d * np.cos((R - r) * t / r)
-    y = (R - r) * np.sin(t) - d * np.sin((R - r) * t / r)
-    
-    # 무지개빛 그라데이션 컬러 맵 적용
-    colors = plt.cm.plasma(np.linspace(0, 1, len(t)))
-    
-    # 선 그리기 (얇고 은은하게)
-    for i in range(len(t) - 1):
-        ax.plot(x[i:i+2], y[i:i+2], color=colors[i], alpha=0.15, linewidth=1.2)
+    # 1) 시간에 따라 변화하는 매개변수를 이용해 프레임별 이미지 생성
+    for f in range(num_frames):
+        fig, ax = plt.subplots(figsize=(6, 6), facecolor='none')
+        ax.axis('off')
         
-    # 2) 생성한 이미지를 바이트 단위로 메모리에 저장
-    buf = io.BytesIO()
-    plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0, transparent=True, dpi=150)
-    plt.close(fig) # 메모리 해제
+        # 시간에 따른 동적 변화 (sin 함수를 활용해 부드럽게 돌아오는 루프 구현)
+        phase = (f / num_frames) * 2 * np.pi
+        d = 4.0 + np.sin(phase) * 1.5  # 스피로그래프의 늘어나는 깊이가 유기적으로 변화함
+        
+        # 수학적 나선형 곡선 연산
+        x = (R - r) * np.cos(t) + d * np.cos((R - r) * t / r)
+        y = (R - r) * np.sin(t) - d * np.sin((R - r) * t / r)
+        
+        # 매 프레임 색상 톤이 미세하게 변화하는 그라데이션 컬러 맵
+        colors = plt.cm.cool(np.linspace(0, 1, len(t)))
+        
+        # 선 그리기 (움직이는 아트이므로 투명도를 0.1로 주어 시선을 방해하지 않게 아주 은은하게 표현)
+        for i in range(0, len(t) - 1, 2):
+            ax.plot(x[i:i+2], y[i:i+2], color=colors[i], alpha=0.1, linewidth=1.0)
+            
+        # 프레임을 메모리에 임시 저장 후 리스트에 담기
+        buf = io.BytesIO()
+        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0, transparent=True, dpi=80)
+        plt.close(fig)
+        
+        buf.seek(0)
+        frames.append(imageio.imread(buf))
+        
+    # 2) 저장된 프레임들을 하나의 루프형 애니메이션 GIF 바이너리로 결합
+    gif_buf = io.BytesIO()
+    # duration=100ms (초당 10프레임 속도), loop=0 (무한 반복)
+    imageio.mimsave(gif_buf, frames, format='gif', duration=100, loop=0)
     
-    # 3) 이미지를 Base64 문자열로 인코딩하여 CSS 배경으로 변환
-    encoded = base64.b64encode(buf.getvalue()).decode()
+    # 3) GIF를 Base64 문자열로 인코딩
+    encoded = base64.b64encode(gif_buf.getvalue()).decode()
     
-    # 4) CSS 주입 (Streamlit 기본 화면 뒤에 이 파이썬 아트를 배경으로 선언)
+    # 4) CSS 주입 (무한 루프 GIF를 배경으로 깔고 가독성을 위해 글래스모피즘 필터 적용)
     bg_style = f"""
     <style>
     .stApp {{
-        background-image: url("data:image/png;base64,{encoded}");
+        background-image: url("data:image/gif;base64,{encoded}");
         background-size: cover;
         background-position: center;
         background-repeat: no-repeat;
         background-attachment: fixed;
     }}
-    /* 가독성을 높이기 위한 글래스모피즘 효과 */
+    /* 대화창 글자 가독성 보장을 위한 유리막 효과 */
     [data-testid="stChatMessage"] {{
         background-color: rgba(255, 255, 255, 0.75) !important;
-        backdrop-filter: blur(5px);
+        backdrop-filter: blur(10px);
         border-radius: 12px;
         box-shadow: 0 4px 15px rgba(0,0,0,0.05);
         margin-bottom: 12px;
@@ -65,9 +81,10 @@ def generate_python_art_bg():
     """
     return bg_style
 
-# 생성된 파이썬 아트를 배경으로 적용
-st.markdown(generate_python_art_bg(), unsafe_allow_html=True)
-# ----------------------------------------------------
+# 움직이는 제너러티브 아트 배경 적용 (처음 로딩 시 몇 초간 계산 시간이 필요합니다)
+with st.spinner("🎨 파이썬으로 움직이는 예술 배경을 그리는 중입니다..."):
+    st.markdown(generate_moving_python_art_bg(), unsafe_allow_html=True)
+# ------------------------------------------------------------------
 
 st.title("💬 Groq AI 크리에이티브 챗봇")
 st.caption("🚀 Powered by Groq LPU System | 디자인 & 파이썬 코딩 멘토")
